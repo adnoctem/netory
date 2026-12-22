@@ -732,7 +732,8 @@ platform - which each binary reports with `<service> version`. It depends only o
 - `<command>_<os>_<arch>.tar.gz` with one binary, `LICENSE` and `README.md`, for `protean`, `signpost`, `pivot`
   and `respondr`;
 - `netory_<os>_<arch>.tar.gz` with all four binaries;
-- `CHECKSUMS_SHA256.txt` covering every tarball.
+- `CHECKSUMS_SHA256.txt` covering every tarball;
+- `CHECKSUMS_SHA256.txt.sigstore.json`, the cosign bundle signing the checksum file, written by `--sign`.
 
 Archive entries are owned by root. File names carry no version, so
 `https://github.com/adnoctem/netory/releases/latest/download/<file>` always names the newest release; the tag in
@@ -764,8 +765,16 @@ not a plain `0.x.y`.
 
 Releasing is manual and gated: the Release workflow acts only when the `NETORY_RELEASE_ENABLED` repository
 variable is `true` and the workflow is dispatched, and it refuses a branch that has advanced past the commit the
-Testing workflow verified. A release publishes the tarballs and checksums as GitHub release assets and pushes the
-three images, built from the release tag without a shared build cache. The prepared artifacts are retained for 14
+Testing workflow verified. A release publishes the tarballs, the checksum file and its Sigstore bundle as GitHub
+release assets and pushes the three images, built from the release tag without a shared build cache.
+
+Every artifact is signed keylessly through Sigstore, with the release workflow's own GitHub OIDC identity and no
+signing key: the checksum file with `cosign sign-blob` in the prepare phase, before anything is published; each
+tarball with a SLSA build provenance attestation from `actions/attest-build-provenance`, made from the published
+assets after the checksum signature has been verified; and each image by digest with `cosign sign --recursive`
+after it is pushed. The attestation job is separate from the image jobs, so a failed attestation does not stop
+the images from being published. The certificate identity, and how to verify each signature, are in the
+[Security Policy][security_verifying]. The prepared artifacts are retained for 14
 days so that a partial publication can be completed without rebuilding. The release procedure is in
 [Contributing][contributing_releases].
 
@@ -806,6 +815,7 @@ Retention periods are configurable because the appropriate period depends on the
 [contributing]: CONTRIBUTING.md
 [contributing_releases]: CONTRIBUTING.md#-releases
 [security]: SECURITY.md
+[security_verifying]: SECURITY.md#verifying-releases
 [schema_manifest]: schema/signpost-manifest-v1.json
 [schema_rules]: schema/pivot-rules-v1.json
 [examples]: examples

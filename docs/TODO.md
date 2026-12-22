@@ -22,6 +22,10 @@
 - [ ] Accept duration strings such as `"1m"` for a route's `ttl` in JSON rule documents, as YAML already does, with
       a duration type that unmarshals both forms; regenerate `docs/schema/pivot-rules-v1.json` with it.
 - [ ] Update `cycjimmy/semantic-release-action` from v7.1.2 to v8 once v8 has a patch release.
+- [ ] Verify the first signed release end to end on GitHub: the checksum bundle is attached by
+      `@semantic-release/github`, the provenance job's `cosign verify-blob` accepts the release job's identity,
+      `gh attestation verify` finds the tarballs' attestations, and `cosign verify` accepts each image and each
+      architecture's image. None of it can run outside a GitHub Actions job with `id-token: write`.
 - [ ] Run respondr's darwin builds on macOS. Go verifies certificates through the platform there rather than
       through `SSL_CERT_FILE`, and the test suite exercises only the Linux path.
 - [ ] Check `docs/examples/pivot/shopware-readonly.yaml` against the complete Admin API route list of a target

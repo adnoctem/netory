@@ -234,7 +234,8 @@ than relying on it building.
 
 semantic-release generates `CHANGELOG.md` from the commits; do not edit it by hand. It decides the version and
 passes it to `scripts/release-create.sh`, which checks it, builds one static executable per command for
-`linux/{amd64,arm64}` and `darwin/{amd64,arm64}`, packages the tarballs and writes the checksums. The
+`linux/{amd64,arm64}` and `darwin/{amd64,arm64}`, packages the tarballs and writes the checksums. In the workflow
+it runs with `--sign`, which signs the checksum file keylessly with cosign. The
 [Architecture][architecture_artifacts] describes the artifacts.
 
 The version reaches each binary's `version` output through `NETORY_VERSION`, which the release script sets. Without
@@ -253,6 +254,10 @@ Release configuration:
 
 - The container images are pushed with the run's own `GITHUB_TOKEN`, under `packages: write` held only by the
   image job.
+- Signing is keyless and needs no secret. `id-token: write` is held by the three jobs that sign - the release
+  job for the checksum file, the provenance job for the tarballs' attestations and the image job for the images -
+  and `attestations: write` only by the provenance job. The cosign version is pinned as `COSIGN_VERSION` in the
+  workflow, which Renovate updates.
 - `ANC_GITHUB_TOKEN`, an optional Actions secret, is used when branch rules require a dedicated release identity;
   that identity must be allowed to push the changelog commit and the release tag.
 - `NETORY_RELEASE_ENABLED` is the gate.
@@ -264,7 +269,11 @@ once a `v*` tag exists and is not a retry mechanism.
 scripts/release-create.sh --check-prerequisites       # what the script needs on the machine
 scripts/release-create.sh --version 0.2.0 --dry-run   # builds everything, writes nothing
 scripts/release-create.sh --version 0.2.0             # the artifacts, under dist/
+scripts/release-create.sh --version 0.2.0 --sign      # and the checksum file's cosign bundle; needs OIDC
 ```
+
+Keyless signing needs an OIDC identity, which is why `--sign` is for the workflow: run by hand, cosign would open
+a browser and sign as whoever logs in, which is not the identity users verify.
 
 ### Completing a Partial Release
 
@@ -275,6 +284,11 @@ than rebuilt; a rebuild produces different bytes under a version that may alread
 Inspect what exists and complete only what is missing: attach the retained assets with `gh release upload`, or
 re-push one image with `bazel run --config=release --stamp //cmd/<service>:push -- --tag <version>`. Never
 overwrite a published version.
+
+The retained `dist/` includes the checksum file's Sigstore bundle, so the signature is attached with the other
+assets. A signature or attestation made by hand does not carry the release workflow's identity and does not
+verify against it. When the provenance job or an image's signing step failed, rerun that job from the release's
+workflow run: a rerun signs under the same identity.
 
 ## ℹ️ Commit Message Format
 

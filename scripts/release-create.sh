@@ -2,9 +2,11 @@
 #
 # Create netory's release artifacts: every command - the three services and respondr - built for
 # each platform and architecture, a tarball per command and platform, one tarball per platform
-# with all of them, and a SHA-256 checksum file covering every tarball.
+# with all of them, and a SHA-256 checksum file covering every tarball. With --sign, the checksum
+# file is also signed keylessly with cosign.
 #
-# semantic-release runs it before tagging; see .releaserc. Requires libsh (LIBSH_DIR) and Bazel.
+# semantic-release runs it before tagging; see .releaserc. Requires libsh (LIBSH_DIR) and Bazel,
+# and cosign for --sign.
 
 set -euo pipefail
 
@@ -31,6 +33,7 @@ fi
 readonly DEFAULT_TARGETS="linux/amd64,linux/arm64,darwin/amd64,darwin/arm64"
 readonly BINARIES_QUERY='kind("go_binary", //cmd/...)'
 readonly CHECKSUMS_FILE="CHECKSUMS_SHA256.txt"
+readonly BUNDLE_FILE="${CHECKSUMS_FILE}.sigstore.json"
 
 # -------------------------
 #   Flag spec
@@ -43,6 +46,7 @@ OPTS=(
 	"-t,--targets:targets:1:optional"
 	",--check-prerequisites:check_prerequisites:0:optional"
 	",--dry-run:dry_run:0:optional"
+	",--sign:sign:0:optional"
 	"-h,--help:help:0:optional"
 )
 
@@ -53,6 +57,7 @@ declare -A OPTS_HELP=(
 	[targets]="Comma-separated <os>/<arch> pairs to build for (default: ${DEFAULT_TARGETS})"
 	[check_prerequisites]="Check that the required commands are installed, then exit"
 	[dry_run]="Build every target and verify the version, but write no artifacts"
+	[sign]="Sign the checksum file keylessly with cosign, writing ${BUNDLE_FILE}; needs an OIDC identity, such as a GitHub Actions job with id-token: write"
 	[help]="Show this help message and exit"
 )
 
@@ -199,6 +204,34 @@ function release_create::package() {
 }
 
 #######################################
+# Sign the checksum file keylessly with cosign.
+#
+# Only the checksum file is signed: it names every tarball by SHA-256, so one signature covers
+# them all, and a verifier checks the signature and then the tarball against the file. Keyless
+# means there is no key to store: cosign exchanges the job's OIDC token for a short-lived
+# certificate naming the workflow, and the signature is recorded in Sigstore's public log. The
+# Sigstore bundle written next to the file holds the signature, the certificate and the log entry,
+# which is everything `cosign verify-blob --bundle` needs.
+# Arguments:
+#   1 - output directory holding the checksum file
+# Outputs:
+#   Progress messages; cosign's own output.
+# Returns:
+#   0 on success, 1 if cosign is missing or signing failed.
+#######################################
+function release_create::sign() {
+	local output_dir=$1
+
+	lib::log::print_info "Signing ${CHECKSUMS_FILE} with cosign"
+	if ! cosign sign-blob --yes --bundle "${output_dir}/${BUNDLE_FILE}" "${output_dir}/${CHECKSUMS_FILE}"; then
+		lib::log::print_error "cosign could not sign ${CHECKSUMS_FILE}"
+		return 1
+	fi
+
+	lib::log::print_success "Signed ${CHECKSUMS_FILE} into ${BUNDLE_FILE}"
+}
+
+#######################################
 # Main
 #######################################
 function release_create::main() {
@@ -213,6 +246,7 @@ function release_create::main() {
 
 	local output_dir=${OPTS_VALUES[output_dir]:-${ROOT_DIR}/dist}
 	local dry_run=${OPTS_VALUES[dry_run]:-}
+	local sign=${OPTS_VALUES[sign]:-}
 	local -a targets
 	IFS=',' read -r -a targets <<<"${OPTS_VALUES[targets]:-${DEFAULT_TARGETS}}"
 
@@ -230,6 +264,20 @@ function release_create::main() {
 		lib::log::print_warn "No version given; deriving '${version}' from git. A release must pass --version."
 	fi
 	lib::log::print_info "Releasing version ${version}"
+
+	# Checked before anything is built, so a signing release does not spend the cross-builds only to
+	# find it cannot finish.
+	if [[ ${sign} == 1 ]]; then
+		if [[ ${dry_run} == 1 ]]; then
+			lib::log::print_error "--sign signs the artifacts, and --dry-run writes none; pass one of them."
+			return 1
+		fi
+
+		if ! lib::os::is_executable cosign; then
+			lib::log::print_error "Could not find 'cosign' in PATH, which --sign needs. Please install it to proceed!"
+			return 1
+		fi
+	fi
 
 	cd -- "${ROOT_DIR}"
 
@@ -278,6 +326,10 @@ function release_create::main() {
 		return 1
 	}
 	rm -rf -- "${staging}"
+
+	if [[ ${sign} == 1 ]]; then
+		release_create::sign "${output_dir}" || return
+	fi
 
 	lib::log::print_success "Created the release artifacts for ${names[*]} in ${output_dir}"
 }
