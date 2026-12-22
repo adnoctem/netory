@@ -151,12 +151,15 @@ jobs:
 
       - name: Prepare and publish the release
         if: ${{ !inputs.bootstrap }}
-        uses: cycjimmy/semantic-release-action@1989a0fefc4aea321e07f717680ed8e345925dc1 # v7.1.2
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
         id: semantic
         env:
           GITHUB_TOKEN: ${{ secrets.ANC_GITHUB_TOKEN || github.token }}
         with:
-          semantic_version: 25
+          # Exact rather than a range, matching the action's lockfile, so the
+          # semantic-release that runs is the one the pinned action was tested
+          # with rather than whatever npm resolves on the day.
+          semantic_version: 25.0.9
           branches: |
             [
               'main',
