@@ -1,0 +1,24 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "respondr_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/adnoctem/netory/cmd/respondr",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//internal/respondr/cmd",
+        "//pkg/stamp",
+    ],
+)
+
+go_binary(
+    name = "respondr",
+    embed = [":respondr_lib"],
+
+    # Static, because an image copies this one file in and runs it as an
+    # exec-form health check, often on a base with no libc and no shell. The
+    # release configuration sets this globally; stating it here keeps the
+    # binary static whichever configuration built it.
+    pure = "on",
+    visibility = ["//visibility:public"],
+)

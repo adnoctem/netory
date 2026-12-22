@@ -1,8 +1,9 @@
 # AGENTS.md - netory
 
-netory is three Go services - `protean`, `signpost`, `pivot` - in one Bazel/Bzlmod monorepo, MIT
-licensed, with no cgo. Linux is the only supported server platform; the CLIs are built for macOS
-too, for the subcommands that need no server.
+netory is a Go networking toolkit in one Bazel/Bzlmod monorepo, MIT licensed, with no cgo: three
+services - `protean`, `signpost`, `pivot` - and `respondr`, a static HTTP, TCP and DNS checker that
+sits beside them with no server. Linux is the only supported server platform; the CLIs are built
+for macOS too, for respondr and the subcommands that need no server.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) describes how the services work, what they share and their known
   limitations. **Update it in the same change as the behaviour it describes.**
@@ -50,13 +51,18 @@ Three things catch people out, in roughly this order:
 
 ## Architecture and public APIs
 
-- `cmd/<service>` is a thin entrypoint and nothing else. Application code lives in
-  `internal/<service>`, and anything two services share lives in `pkg/`.
+- `cmd/<command>` is a thin entrypoint and nothing else. Application code lives in
+  `internal/<command>`, and anything two services share lives in `pkg/`.
+- respondr is a checker, not a service: no server, socket, secret, configuration or image. Its
+  exit codes (0 success, 1 non-2xx or no address, 2 usage, 3 no answer) and its stdout - the
+  status code, or the addresses - are a contract libsh's `lib::net::http_probe` depends on; do not
+  change them. It never writes a response body, never uses a proxy, never sends credentials or
+  cookies, never disables TLS verification and never prints a URL's path or query.
 - `pkg/` is the shared foundation: one `kv.Store` interface with a Badger and a Valkey
   implementation, and `pkg/kv/kvtest` is the conformance suite **every implementation must pass**.
   A new store is finished when that suite passes under `--config=race`, not when it compiles.
-- Each service's user-facing documentation is `cmd/<service>/README.md`, beside its entrypoint.
-  ARCHITECTURE.md says how the service works; the README says how to use it. Link between them
+- Each command's user-facing documentation is `cmd/<command>/README.md`, beside its entrypoint.
+  ARCHITECTURE.md says how the command works; the README says how to use it. Link between them
   rather than duplicating either.
 - The two JSON Schemas under `docs/schema/` are **generated** from the Go types that validate the
   documents they describe, through the shared `pkg/schema`. After changing a signpost manifest type
@@ -101,8 +107,8 @@ Three things catch people out, in roughly this order:
   and reformats JSON. Write for it rather than fighting it, and run it before committing. Generated
   JSON under `docs/schema/` is excluded through `.prettierignore`.
 - Conventional commits: `type(scope): summary`, imperative and lowercase, no trailing period.
-  Types: `feat|fix|docs|refactor|test|chore|build|ci`. Scopes: a service name (`protean`,
-  `signpost`, `pivot`), a shared package (`pkg/kv`, `pkg/event`), `build`, or `docs`. Explain the
+  Types: `feat|fix|docs|refactor|test|chore|build|ci`. Scopes: a command name (`protean`,
+  `signpost`, `pivot`, `respondr`), a shared package (`pkg/kv`, `pkg/event`), `build`, or `docs`. Explain the
   problem, the resulting behaviour and how it was checked. semantic-release derives the version from
   these, so a wrong type is a wrong release.
 - netory is in 0.x: a breaking change takes the minor version, and the release script refuses
@@ -128,11 +134,13 @@ Three things catch people out, in roughly this order:
 
 ## Layout
 
-- `cmd/<service>/`: entrypoint plus that service's user-facing `README.md`.
-- `internal/<service>/`: per-service application code.
+- `cmd/<command>/`: entrypoint plus that command's user-facing `README.md`.
+- `internal/<command>/`: per-command application code; respondr's probes are in
+  `internal/respondr/check`.
 - `pkg/`: code shared across all three services, with `pkg/kv/kvtest` as the store conformance
   suite and `pkg/schema` as the JSON Schema generator both document formats use.
-- `scripts/bazel/image.bzl`: the container image macro all three services use.
+- `scripts/bazel/image.bzl`: the container image macro all three services use. respondr has no
+  image; it is released as tarballs only.
 - `tests/e2e/`: container-backed end-to-end tests, behind the `e2e` build tag.
 - `scripts/`: `release-create.sh` builds the release artifacts and is a
   [libsh](https://github.com/adnoctem/libsh) consumer, so `LIBSH_DIR` has to point at an

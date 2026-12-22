@@ -22,6 +22,8 @@
 - [ ] Accept duration strings such as `"1m"` for a route's `ttl` in JSON rule documents, as YAML already does, with
       a duration type that unmarshals both forms; regenerate `docs/schema/pivot-rules-v1.json` with it.
 - [ ] Update `cycjimmy/semantic-release-action` from v7.1.2 to v8 once v8 has a patch release.
+- [ ] Run respondr's darwin builds on macOS. Go verifies certificates through the platform there rather than
+      through `SSL_CERT_FILE`, and the test suite exercises only the Linux path.
 - [ ] Check `docs/examples/pivot/shopware-readonly.yaml` against the complete Admin API route list of a target
       Shopware version; it is exercised against the API's request shapes only.
 

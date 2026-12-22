@@ -1,0 +1,32 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "check",
+    srcs = [
+        "check.go",
+        "dns.go",
+        "http.go",
+        "tcp.go",
+    ],
+    importpath = "github.com/adnoctem/netory/internal/respondr/check",
+    visibility = ["//:__subpackages__"],
+)
+
+alias(
+    name = "go_default_library",
+    actual = ":check",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "check_test",
+    srcs = [
+        "http_test.go",
+        "net_test.go",
+    ],
+    embed = [":check"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

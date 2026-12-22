@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Create netory's release artifacts: every service built for each platform and architecture, a
-# tarball per service and platform, one tarball per platform with all of them, and a SHA-256
-# checksum file covering every tarball.
+# Create netory's release artifacts: every command - the three services and respondr - built for
+# each platform and architecture, a tarball per command and platform, one tarball per platform
+# with all of them, and a SHA-256 checksum file covering every tarball.
 #
 # semantic-release runs it before tagging; see .releaserc. Requires libsh (LIBSH_DIR) and Bazel.
 
@@ -24,9 +24,10 @@ if ! declare -F lib::opt::parse >/dev/null || ! declare -F lib::log::print_succe
 	exit 1
 fi
 
-# Every service is released for Linux, which is the only platform they are supported as servers on.
-# The macOS builds are for the subcommands that need no server - `rules validate`, `bundle
-# validate`, `secret generate`, `version` - which is what somebody runs on a laptop or in a CI job.
+# Every command is released for Linux, which is the only platform the services are supported as
+# servers on. The macOS builds are for the subcommands that need no server - `rules validate`,
+# `bundle validate`, `secret generate`, `version` - and for respondr, which needs none at all.
+# Every go_binary under //cmd is released, so a new command is packaged without a change here.
 readonly DEFAULT_TARGETS="linux/amd64,linux/arm64,darwin/amd64,darwin/arm64"
 readonly BINARIES_QUERY='kind("go_binary", //cmd/...)'
 readonly CHECKSUMS_FILE="CHECKSUMS_SHA256.txt"
@@ -111,7 +112,7 @@ function release_create::check_version() {
 }
 
 #######################################
-# Build every service for one target and copy the binaries into the staging directory.
+# Build every command for one target and copy the binaries into the staging directory.
 # Arguments:
 #   1 - GOOS to build for
 #   2 - GOARCH to build for
@@ -127,9 +128,9 @@ function release_create::build() {
 	shift 3
 	local -a config=("--config=release" "--config=${os}_${arch}" "--stamp")
 
-	lib::log::print_info "Building the netory services for ${os}/${arch}"
+	lib::log::print_info "Building the netory commands for ${os}/${arch}"
 	if ! bazel build "${config[@]}" "$@"; then
-		lib::log::print_error "Bazel could not build the services for ${os}/${arch}"
+		lib::log::print_error "Bazel could not build the commands for ${os}/${arch}"
 		return 1
 	fi
 
@@ -148,14 +149,14 @@ function release_create::build() {
 		install -m 0755 -- "${ROOT_DIR}/${output}" "${staging}/${name}" || return 1
 	done
 
-	lib::log::print_success "Built the netory services for ${os}/${arch}"
+	lib::log::print_success "Built the netory commands for ${os}/${arch}"
 }
 
 #######################################
-# Package the staged binaries of one target: one tarball per service, and one with all of them,
+# Package the staged binaries of one target: one tarball per command, and one with all of them,
 # each including the LICENSE and the README.
 #
-# The file names carry no version: <service>_<os>_<arch>.tar.gz and netory_<os>_<arch>.tar.gz.
+# The file names carry no version: <command>_<os>_<arch>.tar.gz and netory_<os>_<arch>.tar.gz.
 # The release tag is already in every download URL, and a name without one is what makes
 # .../releases/latest/download/pivot_linux_amd64.tar.gz a stable address - the one-line install
 # in the README depends on it. It is also the naming gopskit's releases use.
@@ -164,7 +165,7 @@ function release_create::build() {
 #   2 - GOARCH
 #   3 - staging directory
 #   4 - output directory
-#   5+ - service names
+#   5+ - command names
 # Outputs:
 #   Progress messages.
 # Returns:
@@ -180,15 +181,16 @@ function release_create::package() {
 	# so without this, a binary in /usr/local/bin would belong to the CI runner's uid.
 	local -a ownership=(--owner=0 --group=0 --numeric-owner)
 
-	# One tarball per service, for operators who deploy a single one.
+	# One tarball per command, for operators who deploy a single one and for images that copy
+	# respondr in as a health check.
 	for name in "$@"; do
 		tar -czf "${output_dir}/${name}_${os}_${arch}.tar.gz" "${ownership[@]}" \
 			-C "${staging}" "${name}" \
 			-C "${ROOT_DIR}" LICENSE README.md || return 1
 	done
 
-	# And one combined tarball, since the three services share a monorepo and are commonly
-	# deployed together.
+	# And one combined tarball, since the commands share a monorepo and are commonly deployed
+	# together.
 	tar -czf "${output_dir}/netory_${os}_${arch}.tar.gz" "${ownership[@]}" \
 		-C "${staging}" "$@" \
 		-C "${ROOT_DIR}" LICENSE README.md || return 1

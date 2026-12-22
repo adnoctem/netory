@@ -3,8 +3,8 @@
 Contributions are welcome via GitHub's Pull Requests. This document covers the development workflow, the code
 conventions and the release procedure.
 
-Start with the [Architecture][architecture] for how the three services work and what they share. Each service's
-README beside its entrypoint is its user documentation. Participation follows the [Code of Conduct][conduct];
+Start with the [Architecture][architecture] for how the three services and respondr work and what they share. Each
+command's README beside its entrypoint is its user documentation. Participation follows the [Code of Conduct][conduct];
 report suspected vulnerabilities privately using the [Security Policy][security]. Open work is tracked in the
 [TODO][todo].
 
@@ -43,8 +43,8 @@ installs the same pinned version.
 ## 🗂️ Repository Layout
 
 ```text
-cmd/<service>/            entrypoint, user-facing README and container image target
-internal/<service>/       per-service application code
+cmd/<command>/            entrypoint, user-facing README and, for a service, container image target
+internal/<command>/       per-command application code; respondr's probes are in internal/respondr/check
 pkg/                      packages shared by the services
   kv/                     store interface
   kv/badgerkv/            Badger implementation (protean, signpost)
@@ -233,7 +233,7 @@ than relying on it building.
 ## 🚀 Releases
 
 semantic-release generates `CHANGELOG.md` from the commits; do not edit it by hand. It decides the version and
-passes it to `scripts/release-create.sh`, which checks it, builds one static executable per service for
+passes it to `scripts/release-create.sh`, which checks it, builds one static executable per command for
 `linux/{amd64,arm64}` and `darwin/{amd64,arm64}`, packages the tarballs and writes the checksums. The
 [Architecture][architecture_artifacts] describes the artifacts.
 
@@ -279,7 +279,7 @@ overwrite a published version.
 ## ℹ️ Commit Message Format
 
 `type(scope): summary`, imperative and lowercase, with no trailing period. Types:
-`feat|fix|docs|refactor|test|chore|build|ci`. Scopes: a service (`protean`, `signpost`, `pivot`), a shared package
+`feat|fix|docs|refactor|test|chore|build|ci`. Scopes: a command (`protean`, `signpost`, `pivot`, `respondr`), a shared package
 (`pkg/kv`, `pkg/event`, …), `build`, or `docs`. The body explains the problem, the resulting behaviour and how it
 was checked. Mark an intentional compatibility change with a `BREAKING CHANGE` footer; in 0.x it takes the minor
 version.

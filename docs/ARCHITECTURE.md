@@ -1,10 +1,12 @@
 # netory Architecture
 
-This repository contains three self-hosted network services written in Go, built and released together:
-[`protean`][protean_readme], a dynDNS control plane; [`signpost`][signpost_readme], a public script router; and
-[`pivot`][pivot_readme], a read-only API proxy. Each is a single static executable and a container image.
+This repository is a networking toolkit written in Go, built and released together. It holds three self-hosted
+network services - [`protean`][protean_readme], a dynDNS control plane; [`signpost`][signpost_readme], a public
+script router; and [`pivot`][pivot_readme], a read-only API proxy - each a single static executable and a
+container image. Beside them sits [`respondr`][respondr_readme], a static HTTP, TCP and DNS checker with no
+server, released as an executable only.
 
-This document describes how the services work, what they share, and where their limits are. Each service README
+This document describes how the services and respondr work, what they share, and where their limits are. Each service README
 owns its installation, configuration and operating reference. [Contributing][contributing] owns the development
 workflow and code conventions; the [Security Policy][security] owns vulnerability reporting and trust boundaries.
 
@@ -13,17 +15,19 @@ workflow and code conventions; the [Security Policy][security] owns vulnerabilit
 - [protean](#protean)
 - [signpost](#signpost)
 - [pivot](#pivot)
+- [respondr](#respondr)
 - [Build and Distribution](#build-and-distribution)
 - [Compliance Notes](#compliance-notes)
 
 ## Repository Layout
 
 ```text
-├── cmd/<service>/            # Thin entrypoint, user-facing README, container image target
+├── cmd/<command>/            # Thin entrypoint, user-facing README; a container image target per service
 ├── internal/
 │   ├── protean/              # app, cmd, config, server, provider
 │   ├── signpost/             # app, cmd, config, server, bundle
-│   └── pivot/                # app, cmd, config, server, rules, auth, cache
+│   ├── pivot/                # app, cmd, config, server, rules, auth, cache
+│   └── respondr/             # cmd, check
 ├── pkg/                      # Packages shared by the services
 │   ├── kv/                   # Store interface; badgerkv/, valkeykv/ and the kvtest conformance suite
 │   ├── secret/               # Service secret validation and HKDF key derivation
@@ -652,6 +656,62 @@ as in signpost.
 - `secret rotate` is not implemented. The manual procedure is to stop every replica, start them with the new
   secret, re-enter each client's backend credentials with `pivot client backend`, and re-create each notifier.
 
+## respondr
+
+### respondr Scope
+
+respondr is a checker, not a service. Each invocation makes one probe - an HTTP request, a TCP connect or a name
+lookup - reports it as an exit code, and exits. It has no server, no admin socket, no secret, no configuration and
+no state, and shares none of the [Shared Architecture](#shared-architecture) above beyond the build stamp. It
+exists for health checks on images that carry no shell and no `curl`: an image adds the static binary from its
+release tarball and runs it in exec form. libsh's `lib::net::http_probe` calls it with the same contract and
+falls back to `curl` where respondr is absent, so the exit codes are fixed:
+
+| Code | Meaning                                                                 |
+| ---- | ----------------------------------------------------------------------- |
+| 0    | Success: a 2xx status, a connection, at least one address               |
+| 1    | An answer that is not success: any other status, a name with no address |
+| 2    | Invalid usage, URL, address or name - never a property of the target    |
+| 3    | No answer: a transport, TLS, connection, resolver or timeout failure    |
+
+`respondr http` prints the final status code whenever a response arrived, including one that exits 1, and
+nothing else on stdout; `respondr dns` prints the unique addresses. Diagnostics go to stderr.
+
+### What respondr Refuses
+
+The checker runs inside the images it checks, often with a token in the URL, so everything it could leak or be
+redirected into is refused rather than configurable:
+
+- **No response output.** The body is closed unread and the headers are bounded at 64 KiB; neither is written
+  anywhere. A check never turns into a download tool.
+- **No proxy.** The transport's `Proxy` is nil, so `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are ignored. An
+  inherited proxy variable would otherwise send the request, and its token, to another machine.
+- **No credentials.** A URL with user info is refused, because Go would turn it into an `Authorization`
+  header. There is no cookie jar, so a cookie set on a redirect is not sent on.
+- **No unverified TLS.** Certificates are verified against the system trust store - `SSL_CERT_FILE` and
+  `SSL_CERT_DIR` on Linux - with TLS 1.2 or later, and no flag disables verification.
+- **No redirect elsewhere.** Without `--follow-redirects` a 3xx is the result. With it, at most 5 redirects are
+  followed, each to the host name of the original URL and never from `https` to `http`; the port may change, so
+  an upgrade from `http` to `https` on the same host is followed. A refused redirect ends the check with its 3xx
+  status and exit 1.
+- **No URL in diagnostics.** stderr names a URL's scheme and host only. Error messages from `net/http` repeat
+  the full URL, so they are reduced to their cause, with quoted values and URLs removed.
+- **One request.** No retries and no upload; only `GET` and `HEAD`. `--timeout` is the total time, every
+  redirect included.
+
+A URL of `-` reads exactly one URL from stdin, so that a caller can keep a URL carrying a token out of the
+process arguments.
+
+Name lookups, in `dns` and in the other two commands, use Go's own resolver, which reads `/etc/hosts`,
+`/etc/resolv.conf` and `/etc/nsswitch.conf` itself. The release build has no cgo, and `dns` asks for the Go
+resolver explicitly, so the answer does not depend on which libc an image carries, or whether it carries one.
+
+### respondr Known Limitations
+
+- `--timeout` bounds the probe, not reading stdin: a URL of `-` waits until stdin is closed.
+- `tcp` proves that something accepted a connection, not that it speaks the expected protocol.
+- On macOS, Go verifies certificates through the platform and does not read `SSL_CERT_FILE`.
+
 ## Build and Distribution
 
 ### Build System
@@ -666,11 +726,12 @@ platform - which each binary reports with `<service> version`. It depends only o
 
 ### Release Artifacts
 
-`scripts/release-create.sh` builds every service for `linux/amd64`, `linux/arm64`, `darwin/amd64` and
-`darwin/arm64`, and packages per target:
+`scripts/release-create.sh` builds every `go_binary` under `cmd/` - the three services and respondr - for
+`linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`, and packages per target:
 
-- `<service>_<os>_<arch>.tar.gz` with one binary, `LICENSE` and `README.md`;
-- `netory_<os>_<arch>.tar.gz` with all three binaries;
+- `<command>_<os>_<arch>.tar.gz` with one binary, `LICENSE` and `README.md`, for `protean`, `signpost`, `pivot`
+  and `respondr`;
+- `netory_<os>_<arch>.tar.gz` with all four binaries;
 - `CHECKSUMS_SHA256.txt` covering every tarball.
 
 Archive entries are owned by root. File names carry no version, so
@@ -711,7 +772,7 @@ days so that a partial publication can be completed without rebuilding. The rele
 ### Platform Support
 
 Linux is the only platform the services are supported on as servers. macOS binaries are published for the
-subcommands that need no server. No Windows binaries are published.
+subcommands that need no server, and for respondr. No Windows binaries are published.
 
 ## Compliance Notes
 
@@ -741,6 +802,7 @@ Retention periods are configurable because the appropriate period depends on the
 [protean_readme]: ../cmd/protean/README.md
 [signpost_readme]: ../cmd/signpost/README.md
 [pivot_readme]: ../cmd/pivot/README.md
+[respondr_readme]: ../cmd/respondr/README.md
 [contributing]: CONTRIBUTING.md
 [contributing_releases]: CONTRIBUTING.md#-releases
 [security]: SECURITY.md

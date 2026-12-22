@@ -8,8 +8,8 @@ assess the report.
 
 Useful reports include:
 
-- The affected service and version (`<service> version`), whether it runs from a release binary or a container
-  image, and the image tag or digest.
+- The affected service or command and its version (`<command> version`), whether it runs from a release binary
+  or a container image, and the image tag or digest.
 - The deployment mode - native TLS or behind a reverse proxy, and the `trusted_proxies` setting - and the relevant
   configuration.
 - A minimal reproduction using synthetic data, the expected behaviour and the observed behaviour.
@@ -66,6 +66,12 @@ digest, and contain the service binary, a CA bundle and nothing else.
   each customer's backend credential must carry only the permissions that customer needs, and the backend must
   not be reachable by customers directly. Valkey must be on an internal network, with authentication and TLS where
   available; pivot seals sensitive values itself because Valkey stores data in plaintext.
+- **respondr** runs inside the images it checks, frequently with a token in the URL. It writes no response body
+  or headers, refuses URLs with user info, sends no cookies, ignores proxy environment variables, always verifies
+  TLS certificates against the system trust store, follows redirects only when asked and then only to the same
+  host and never from `https` to `http`, and names only a URL's scheme and host in its diagnostics. A URL given
+  as `-` is read from stdin, which keeps it out of the process arguments other users can read. Anyone who can
+  set `SSL_CERT_FILE` or `SSL_CERT_DIR` for the process chooses which certificates it trusts.
 - **Example configuration** under `docs/examples/` is a starting point, not a reviewed policy for any particular
   installation. Read a rule set before applying it.
 
