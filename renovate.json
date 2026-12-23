@@ -3,7 +3,8 @@
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests",
-    ":enablePreCommit"
+    ":enablePreCommit",
+    "customManagers:githubActionsVersions"
   ],
   "assignees": ["MVProwess"],
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
